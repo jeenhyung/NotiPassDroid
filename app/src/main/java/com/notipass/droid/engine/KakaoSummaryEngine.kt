@@ -113,7 +113,21 @@ object KakaoSummaryEngine {
                 }
             }
 
-            // 3. Deliver to Google Drive if enabled
+            // 4. Deliver via Telegram (Free real-time push to another phone / iPhone / PC)
+            if (config.deliveryType == SummaryDeliveryType.TELEGRAM || config.deliveryType == SummaryDeliveryType.ALL) {
+                val botToken = AppPreferences.getTelegramBotToken(context)
+                val chatId = AppPreferences.getTelegramChatId(context)
+                if (botToken.isNotBlank() && chatId.isNotBlank()) {
+                    val teleResult = TelegramDispatcher.send(botToken, chatId, fullMessage)
+                    val desc = if (teleResult.isSuccess) "텔레그램 전송 완료" else "텔레그램 실패: ${teleResult.errorMessage}"
+                    smsStatusDesc = if (smsStatusDesc != null) "$smsStatusDesc | $desc" else desc
+                } else {
+                    val desc = "텔레그램 실패 (토큰 또는 Chat ID 미설정)"
+                    smsStatusDesc = if (smsStatusDesc != null) "$smsStatusDesc | $desc" else desc
+                }
+            }
+
+            // 5. Deliver to Google Drive if enabled
             if (AppPreferences.isGoogleDriveEnabled(context)) {
                 GoogleDriveDispatcher.appendSummary(context, roomName, summaryText, messageCount)
             }

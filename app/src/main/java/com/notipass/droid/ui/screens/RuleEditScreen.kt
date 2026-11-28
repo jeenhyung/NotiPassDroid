@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.notipass.droid.data.db.AppDatabase
 import com.notipass.droid.engine.NotificationPayload
 import com.notipass.droid.engine.SmsDispatcher
@@ -113,11 +114,11 @@ fun RuleEditScreen(
                                 Toast.makeText(context, "규칙 이름을 입력해주세요.", Toast.LENGTH_SHORT).show()
                                 return@IconButton
                             }
-                            if (actionType != ActionType.SMS && webhookUrl.isBlank()) {
+                            if ((actionType == ActionType.WEBHOOK || actionType == ActionType.BOTH || actionType == ActionType.ALL) && webhookUrl.isBlank()) {
                                 Toast.makeText(context, "웹훅 URL을 입력해주세요.", Toast.LENGTH_SHORT).show()
                                 return@IconButton
                             }
-                            if (actionType != ActionType.WEBHOOK && smsTargetNumber.isBlank()) {
+                            if ((actionType == ActionType.SMS || actionType == ActionType.BOTH || actionType == ActionType.ALL) && smsTargetNumber.isBlank()) {
                                 Toast.makeText(context, "문자 수신 번호를 입력해주세요 (회신은 {caller}).", Toast.LENGTH_SHORT).show()
                                 return@IconButton
                             }
@@ -280,26 +281,60 @@ fun RuleEditScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
+                            selected = actionType == ActionType.TELEGRAM,
+                            onClick = { actionType = ActionType.TELEGRAM },
+                            label = { Text("✈️ 텔레그램") }
+                        )
+                        FilterChip(
                             selected = actionType == ActionType.SMS,
                             onClick = { actionType = ActionType.SMS },
-                            label = { Text("💬 문자(SMS) 발송") }
+                            label = { Text("💬 문자") }
                         )
                         FilterChip(
                             selected = actionType == ActionType.WEBHOOK,
                             onClick = { actionType = ActionType.WEBHOOK },
-                            label = { Text("🌐 웹훅 전송") }
+                            label = { Text("🌐 웹훅") }
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
                             selected = actionType == ActionType.BOTH,
                             onClick = { actionType = ActionType.BOTH },
-                            label = { Text("⚡ 둘 다") }
+                            label = { Text("⚡ 문자+웹훅") }
+                        )
+                        FilterChip(
+                            selected = actionType == ActionType.ALL,
+                            onClick = { actionType = ActionType.ALL },
+                            label = { Text("🚀 모두 전송") }
+                        )
+                    }
+                }
+            }
+
+            // 3.5 Telegram Information Notice
+            if (actionType == ActionType.TELEGRAM || actionType == ActionType.ALL) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(text = "✈️ 텔레그램 봇 실시간 전송", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "알림 감지 시 등록된 텔레그램 봇을 통해 다른 폰(아이폰/PC 등)으로 0원 무료 실시간 푸시가 발송됩니다. 템플릿은 아래 메시지 양식을 사용합니다.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
             // 4. SMS Configuration Section
-            if (actionType == ActionType.SMS || actionType == ActionType.BOTH) {
+            if (actionType == ActionType.SMS || actionType == ActionType.BOTH || actionType == ActionType.ALL) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -401,7 +436,7 @@ fun RuleEditScreen(
             }
 
             // 5. Webhook Configuration Section
-            if (actionType == ActionType.WEBHOOK || actionType == ActionType.BOTH) {
+            if (actionType == ActionType.WEBHOOK || actionType == ActionType.BOTH || actionType == ActionType.ALL) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)

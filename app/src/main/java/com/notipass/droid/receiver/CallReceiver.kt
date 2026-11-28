@@ -6,7 +6,9 @@ import android.content.Intent
 import android.telephony.TelephonyManager
 import android.util.Log
 import com.notipass.droid.data.db.AppDatabase
+import com.notipass.droid.data.preference.AppPreferences
 import com.notipass.droid.engine.SmsDispatcher
+import com.notipass.droid.engine.TelegramDispatcher
 import com.notipass.droid.engine.TemplateEngine
 import com.notipass.droid.engine.WebhookDispatcher
 import com.notipass.droid.model.ActionType
@@ -173,7 +175,7 @@ class CallReceiver : BroadcastReceiver() {
             var httpCode: Int? = null
 
             // 1. Send SMS Action
-            if (rule.actionType == ActionType.SMS || rule.actionType == ActionType.BOTH) {
+            if (rule.actionType == ActionType.SMS || rule.actionType == ActionType.BOTH || rule.actionType == ActionType.ALL) {
                 val targetNumber = if (rule.smsTargetNumber.isBlank() || rule.smsTargetNumber.contains("{caller}")) {
                     callerNumber
                 } else {
@@ -201,7 +203,7 @@ class CallReceiver : BroadcastReceiver() {
             }
 
             // 2. Webhook Action
-            if (rule.actionType == ActionType.WEBHOOK || rule.actionType == ActionType.BOTH) {
+            if (rule.actionType == ActionType.WEBHOOK || rule.actionType == ActionType.BOTH || rule.actionType == ActionType.ALL) {
                 val renderedUrl = TemplateEngine.renderText(rule.webhookUrl, baseVariables, isJson = false)
                 val renderedBody = TemplateEngine.renderText(rule.webhookBodyTemplate, baseVariables, isJson = true)
 
@@ -218,6 +220,27 @@ class CallReceiver : BroadcastReceiver() {
                 }
             }
 
+            // 3. Telegram Action
+            if (rule.actionType == ActionType.TELEGRAM || rule.actionType == ActionType.ALL) {
+                val botToken = AppPreferences.getTelegramBotToken(context)
+                val chatId = AppPreferences.getTelegramChatId(context)
+                if (botToken.isNotBlank() && chatId.isNotBlank()) {
+                    val teleBody = TemplateEngine.renderText(
+                        if (rule.smsTemplate.isNotBlank()) rule.smsTemplate else "[전화 알림] {caller_display}",
+                        baseVariables,
+                        isJson = false
+                    )
+                    val teleResult = TelegramDispatcher.send(botToken, chatId, teleBody)
+                    if (!teleResult.isSuccess) {
+                        actionSuccess = false
+                        actionError = (actionError?.let { "$it | " } ?: "") + "텔레그램 실패: ${teleResult.errorMessage}"
+                    } else {
+                        val desc = "텔레그램 전송 완료"
+                        responseBody = if (responseBody != null) "$responseBody | $desc" else desc
+                    }
+                }
+            }
+
             // Record Log
             val logEntry = NotificationLog(
                 ruleId = rule.id,
@@ -225,10 +248,12 @@ class CallReceiver : BroadcastReceiver() {
                 packageName = "com.android.phone",
                 appName = if (triggerType == TriggerType.INCOMING_CALL) "수신 전화" else "부재중 전화",
                 title = "전화 감지: $callerDisplay",
-                content = if (rule.actionType != ActionType.WEBHOOK) {
-                    "문자 발송 -> ${rule.smsTargetNumber.ifBlank { callerNumber }}: ${rule.smsTemplate}"
-                } else {
-                    "웹훅 전송: ${rule.webhookUrl}"
+                content = when (rule.actionType) {
+                    ActionType.WEBHOOK -> "웹훅 전송: ${rule.webhookUrl}"
+                    ActionType.SMS -> "문자 발송 -> ${rule.smsTargetNumber.ifBlank { callerNumber }}: ${rule.smsTemplate}"
+                    ActionType.TELEGRAM -> "텔레그램 발송"
+                    ActionType.BOTH -> "웹훅+문자: ${rule.webhookUrl}"
+                    ActionType.ALL -> "웹훅+문자+텔레그램"
                 },
                 timestamp = System.currentTimeMillis(),
                 status = if (actionSuccess) LogStatus.SUCCESS else LogStatus.FAILED,

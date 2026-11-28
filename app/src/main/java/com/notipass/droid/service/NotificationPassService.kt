@@ -10,6 +10,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.notipass.droid.data.db.AppDatabase
+import com.notipass.droid.data.preference.AppPreferences
 import com.notipass.droid.data.storage.KakaoLogStorage
 import com.notipass.droid.engine.AppSummaryEngine
 import com.notipass.droid.engine.GoogleDriveDispatcher
@@ -17,6 +18,7 @@ import com.notipass.droid.engine.KakaoSummaryEngine
 import com.notipass.droid.engine.NotificationPayload
 import com.notipass.droid.engine.RuleMatcher
 import com.notipass.droid.engine.SmsDispatcher
+import com.notipass.droid.engine.TelegramDispatcher
 import com.notipass.droid.engine.TemplateEngine
 import com.notipass.droid.engine.WebhookDispatcher
 import com.notipass.droid.model.ActionType
@@ -144,7 +146,7 @@ class NotificationPassService : NotificationListenerService() {
                     var allSuppressed = true
 
                     // 1. Webhook Action
-                    if (rule.actionType == ActionType.WEBHOOK || rule.actionType == ActionType.BOTH) {
+                    if (rule.actionType == ActionType.WEBHOOK || rule.actionType == ActionType.BOTH || rule.actionType == ActionType.ALL) {
                         anyActionExecuted = true
                         val renderedBody = TemplateEngine.render(
                             template = rule.webhookBodyTemplate,
@@ -177,7 +179,7 @@ class NotificationPassService : NotificationListenerService() {
                     }
 
                     // 2. SMS Action
-                    if (rule.actionType == ActionType.SMS || rule.actionType == ActionType.BOTH) {
+                    if (rule.actionType == ActionType.SMS || rule.actionType == ActionType.BOTH || rule.actionType == ActionType.ALL) {
                         anyActionExecuted = true
                         val targetNumber = if (rule.smsTargetNumber.contains("{caller}")) {
                             senderPhone ?: ""
@@ -209,6 +211,36 @@ class NotificationPassService : NotificationListenerService() {
                         }
                     }
 
+                    // 3. Telegram Action (Instant push to another phone / iPhone / PC)
+                    if (rule.actionType == ActionType.TELEGRAM || rule.actionType == ActionType.ALL) {
+                        anyActionExecuted = true
+                        val botToken = AppPreferences.getTelegramBotToken(context)
+                        val chatId = AppPreferences.getTelegramChatId(context)
+                        if (botToken.isNotBlank() && chatId.isNotBlank()) {
+                            val teleTemplate = if (rule.smsTemplate.isNotBlank()) rule.smsTemplate else "[{app_name}] {title}\n{content}"
+                            val teleText = TemplateEngine.render(
+                                template = teleTemplate,
+                                payload = payload,
+                                regexGroups = matchResult.regexGroups,
+                                isJson = false
+                            )
+                            val teleResult = TelegramDispatcher.send(botToken, chatId, teleText)
+                            if (!teleResult.isDuplicateSuppressed) {
+                                allSuppressed = false
+                            }
+                            if (!teleResult.isSuccess) {
+                                actionSuccess = false
+                                actionError = (actionError?.let { "$it | " } ?: "") + "텔레그램 실패: ${teleResult.errorMessage}"
+                            } else {
+                                responseBody = (responseBody?.let { "$it | " } ?: "") + "텔레그램 전송 완료"
+                            }
+                        } else {
+                            allSuppressed = false
+                            actionSuccess = false
+                            actionError = (actionError?.let { "$it | " } ?: "") + "텔레그램 토큰/Chat ID 미설정"
+                        }
+                    }
+
                     // Skip logging if all actions were suppressed as rapid duplicates
                     if (anyActionExecuted && allSuppressed) {
                         Log.d(TAG, "Skipped duplicate log entry for rule '${rule.name}'")
@@ -222,10 +254,12 @@ class NotificationPassService : NotificationListenerService() {
                         packageName = payload.packageName,
                         appName = payload.appName,
                         title = "알림 감지: ${payload.senderDisplay}",
-                        content = if (rule.actionType != ActionType.WEBHOOK) {
-                            "문자 발송 -> ${rule.smsTargetNumber}: ${payload.content}"
-                        } else {
-                            "웹훅 전송: ${payload.content}"
+                        content = when (rule.actionType) {
+                            ActionType.WEBHOOK -> "웹훅 전송: ${payload.content}"
+                            ActionType.SMS -> "문자 발송 -> ${rule.smsTargetNumber}: ${payload.content}"
+                            ActionType.TELEGRAM -> "텔레그램 발송: ${payload.content}"
+                            ActionType.BOTH -> "웹훅+문자: ${payload.content}"
+                            ActionType.ALL -> "웹훅+문자+텔레그램: ${payload.content}"
                         },
                         timestamp = payload.postTime,
                         status = if (actionSuccess) LogStatus.SUCCESS else LogStatus.FAILED,
@@ -384,15 +418,15 @@ class NotificationPassService : NotificationListenerService() {
 
         val isDuplicate = synchronized(recentNotificationCache) {
             val now = System.currentTimeMillis()
-            val dupExact = recentNotificationCache[exactKey]?.let { now - it < 5000L } == true
-            val dupContent = cleanText.isNotEmpty() && (recentNotificationCache[contentKey]?.let { now - it < 5000L } == true)
-            val dupTextOnly = textOnlyKey.isNotEmpty() && (recentNotificationCache[textOnlyKey]?.let { now - it < 3500L } == true)
-            val dupPostTime = postTimeKey.isNotEmpty() && cleanText.isNotEmpty() && (recentNotificationCache[postTimeKey]?.let { now - it < 5000L } == true)
-            val dupKeyWhen = keyWhenKey.isNotEmpty() && (recentNotificationCache[keyWhenKey]?.let { now - it < 15000L } == true)
+            val dupExact = recentNotificationCache[exactKey]?.let { now - it < 600_000L } == true
+            val dupContent = cleanText.isNotEmpty() && (recentNotificationCache[contentKey]?.let { now - it < 600_000L } == true)
+            val dupTextOnly = textOnlyKey.isNotEmpty() && (recentNotificationCache[textOnlyKey]?.let { now - it < 300_000L } == true)
+            val dupPostTime = postTimeKey.isNotEmpty() && cleanText.isNotEmpty() && (recentNotificationCache[postTimeKey]?.let { now - it < 3_600_000L } == true)
+            val dupKeyWhen = keyWhenKey.isNotEmpty() && (recentNotificationCache[keyWhenKey]?.let { now - it < 3_600_000L } == true)
 
             val dupSbnText = if (rawSbnKey.isNotEmpty() && cleanText.isNotEmpty()) {
                 val prev = recentSbnTextCache[rawSbnKey]
-                if (prev != null && now - prev.second < 5000L) {
+                if (prev != null && now - prev.second < 600_000L) {
                     val prevText = prev.first
                     cleanText == prevText ||
                         cleanText.endsWith("\n$prevText") ||
@@ -496,18 +530,34 @@ class NotificationPassService : NotificationListenerService() {
                 }
             }
 
+            val cleanT = title.trim()
+            val cleanC = text.trim()
+            val cleanSub = subText.trim()
+
+            // Skip DB insertion if identical notification was already saved
+            val isDuplicateInDb = db.appCollectorDao().hasRecentNotification(
+                packageName = config.packageName,
+                title = cleanT,
+                content = cleanC,
+                postTime = sbn.postTime
+            )
+            if (isDuplicateInDb) {
+                Log.d(TAG, "Skipped duplicate DB insertion for ${config.appName}: $cleanT (postTime=${sbn.postTime})")
+                return true
+            }
+
             // Save to DB
             val appNotification = CollectedAppNotification(
                 packageName = config.packageName,
                 appName = config.appName,
-                title = title.trim(),
-                content = text.trim(),
-                subText = subText.trim(),
+                title = cleanT,
+                content = cleanC,
+                subText = cleanSub,
                 postTime = sbn.postTime,
                 createdAt = System.currentTimeMillis()
             )
             db.appCollectorDao().insertNotification(appNotification)
-            Log.d(TAG, "Saved collected notification for ${config.appName}: $title - $text")
+            Log.d(TAG, "Saved collected notification for ${config.appName}: $cleanT - $cleanC")
 
             // Check auto summary threshold
             if (config.summaryThresholdCount > 0) {

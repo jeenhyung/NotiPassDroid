@@ -47,6 +47,12 @@ interface AppCollectorDao {
     @Query("SELECT * FROM collected_app_notifications WHERE packageName = :packageName ORDER BY postTime ASC")
     suspend fun getNotificationsListForPackage(packageName: String): List<CollectedAppNotification>
 
+    @Query("SELECT COUNT(*) > 0 FROM collected_app_notifications WHERE packageName = :packageName AND title = :title AND content = :content AND postTime = :postTime LIMIT 1")
+    suspend fun hasRecentNotification(packageName: String, title: String, content: String, postTime: Long): Boolean
+
+    @Query("SELECT content FROM collected_app_notifications WHERE packageName = :packageName ORDER BY id DESC LIMIT 1")
+    suspend fun getLastContent(packageName: String): String?
+
     @Query("SELECT COUNT(*) FROM collected_app_notifications WHERE packageName = :packageName")
     fun getNotificationCountFlow(packageName: String): Flow<Int>
 

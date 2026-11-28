@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +38,7 @@ import com.notipass.droid.engine.GeminiTestResult
 import com.notipass.droid.engine.GoogleDriveDispatcher
 import com.notipass.droid.engine.KakaoSummaryEngine
 import com.notipass.droid.engine.KakaoSummaryScheduler
+import com.notipass.droid.engine.TelegramDispatcher
 import com.notipass.droid.model.KakaoSummaryConfig
 import com.notipass.droid.model.KakaoSummaryRecord
 import com.notipass.droid.model.SummaryDeliveryType
@@ -73,6 +75,9 @@ fun KakaoSummaryScreen(
     var myPhoneNumber by remember { mutableStateOf(AppPreferences.getMyPhoneNumber(context)) }
     var googleDriveUrl by remember { mutableStateOf(AppPreferences.getGoogleDriveUrl(context)) }
     var isDriveEnabled by remember { mutableStateOf(AppPreferences.isGoogleDriveEnabled(context)) }
+    var telegramBotToken by remember { mutableStateOf(AppPreferences.getTelegramBotToken(context)) }
+    var telegramChatId by remember { mutableStateOf(AppPreferences.getTelegramChatId(context)) }
+    var isTestingTelegram by remember { mutableStateOf(false) }
 
     // Dialog & UI states
     var showAddEditDialog by remember { mutableStateOf(false) }
@@ -462,6 +467,109 @@ fun KakaoSummaryScreen(
                 }
             }
 
+            // 3.5 Telegram Bot Push Card
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (telegramBotToken.isNotBlank() && telegramChatId.isNotBlank()) Color(0xFFE1F5FE) else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = Color(0xFF0288D1))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("텔레그램(Telegram) 봇 실시간 전송", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            }
+                            if (telegramBotToken.isNotBlank() && telegramChatId.isNotBlank()) {
+                                Surface(
+                                    color = Color(0xFF0288D1).copy(alpha = 0.15f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(
+                                        "연동 준비됨",
+                                        color = Color(0xFF0288D1),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "카톡 요약 및 알림을 아이폰, 서브폰, PC 텔레그램으로 실시간 푸시(무료 0원) 전송합니다. 서버 구축 없이 봇 토큰과 Chat ID만으로 즉시 작동합니다.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+
+                        OutlinedTextField(
+                            value = telegramBotToken,
+                            onValueChange = {
+                                telegramBotToken = it
+                                AppPreferences.setTelegramBotToken(context, it)
+                            },
+                            label = { Text("Telegram Bot Token (HTTP API)") },
+                            placeholder = { Text("123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+
+                        OutlinedTextField(
+                            value = telegramChatId,
+                            onValueChange = {
+                                telegramChatId = it
+                                AppPreferences.setTelegramChatId(context, it)
+                            },
+                            label = { Text("Telegram Chat ID (수신자 ID)") },
+                            placeholder = { Text("123456789") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+
+                        FilledTonalButton(
+                            onClick = {
+                                if (telegramBotToken.isBlank() || telegramChatId.isBlank()) {
+                                    Toast.makeText(context, "봇 토큰과 Chat ID를 모두 입력해주세요.", Toast.LENGTH_SHORT).show()
+                                    return@FilledTonalButton
+                                }
+                                isTestingTelegram = true
+                                coroutineScope.launch {
+                                    val res = TelegramDispatcher.testConnection(telegramBotToken, telegramChatId)
+                                    isTestingTelegram = false
+                                    if (res.isSuccess) {
+                                        Toast.makeText(context, "🎉 텔레그램 전송 성공! 텔레그램 앱을 확인해보세요.", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        Toast.makeText(context, "전송 실패: ${res.errorMessage}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !isTestingTelegram
+                        ) {
+                            if (isTestingTelegram) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("메시지 발송 테스트 중...")
+                            } else {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("✈️ 텔레그램 연동 테스트 메시지 발송", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+
             // 4. Group Chats Header
             item {
                 Row(
@@ -799,7 +907,8 @@ fun RoomConfigCard(
                     SummaryDeliveryType.SELF_SMS -> "나에게 SMS"
                     SummaryDeliveryType.LOCAL_NOTIFICATION -> "상단바 알림"
                     SummaryDeliveryType.TARGET_SMS -> "지정 번호 SMS"
-                    SummaryDeliveryType.ALL -> "알림+문자 모두"
+                    SummaryDeliveryType.TELEGRAM -> "✈️ 텔레그램"
+                    SummaryDeliveryType.ALL -> "알림+문자+텔레그램"
                     SummaryDeliveryType.NONE -> "발송 안 함(앱내보관)"
                 }
                 BadgeChip(text = "수신: $deliveryText", color = Color(0xFFE3F2FD), textColor = Color(0xFF1565C0))
@@ -1101,6 +1210,11 @@ fun RoomConfigEditDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     DeliveryOptionRow(
+                        title = "✈️ 텔레그램 봇 발송 (아이폰/다른 폰/PC 실시간 푸시, 무료)",
+                        selected = deliveryType == SummaryDeliveryType.TELEGRAM,
+                        onSelect = { deliveryType = SummaryDeliveryType.TELEGRAM }
+                    )
+                    DeliveryOptionRow(
                         title = "나에게 문자(SMS) 발송 (추천: 내 문자함 보관)",
                         selected = deliveryType == SummaryDeliveryType.SELF_SMS,
                         onSelect = { deliveryType = SummaryDeliveryType.SELF_SMS }
@@ -1116,7 +1230,7 @@ fun RoomConfigEditDialog(
                         onSelect = { deliveryType = SummaryDeliveryType.TARGET_SMS }
                     )
                     DeliveryOptionRow(
-                        title = "상단바 알림 + 문자(SMS) 모두",
+                        title = "상단바 알림 + 문자 + 텔레그램 모두 발송",
                         selected = deliveryType == SummaryDeliveryType.ALL,
                         onSelect = { deliveryType = SummaryDeliveryType.ALL }
                     )

@@ -38,12 +38,12 @@ object SmsDispatcher {
             return@withContext SmsResult(false, "발송할 메시지 내용이 비어있습니다.")
         }
 
-        // Atomic deduplication check: suppress identical SMS to same number within 6 seconds
+        // Atomic deduplication check: suppress identical SMS to same number within 5 minutes (300,000ms)
         val dedupeKey = "$cleanNumber|$trimmedMessage"
         val isDuplicate = synchronized(recentSmsCache) {
             val now = System.currentTimeMillis()
             val lastSent = recentSmsCache[dedupeKey] ?: 0L
-            if (now - lastSent < 6000L) {
+            if (now - lastSent < 300_000L) {
                 true
             } else {
                 recentSmsCache[dedupeKey] = now
@@ -51,7 +51,7 @@ object SmsDispatcher {
             }
         }
         if (isDuplicate) {
-            Log.w(TAG, "Suppressed duplicate SMS within 6s to $cleanNumber: ${trimmedMessage.take(30)}...")
+            Log.w(TAG, "Suppressed duplicate SMS within 5m to $cleanNumber: ${trimmedMessage.take(30)}...")
             return@withContext SmsResult(isSuccess = true, isDuplicateSuppressed = true)
         }
 

@@ -183,7 +183,9 @@ fun RuleItemCard(
                                 text = when (rule.actionType) {
                                     ActionType.WEBHOOK -> "🌐 웹훅"
                                     ActionType.SMS -> "💬 문자(SMS)"
+                                    ActionType.TELEGRAM -> "✈️ 텔레그램"
                                     ActionType.BOTH -> "🌐 웹훅 + 💬 문자"
+                                    ActionType.ALL -> "🚀 모두 전송"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -209,7 +211,9 @@ fun RuleItemCard(
                 val detailText = when (rule.actionType) {
                     ActionType.WEBHOOK -> rule.webhookUrl.ifBlank { "웹훅 URL 미설정" }
                     ActionType.SMS -> "수신처: " + if (rule.smsTargetNumber.isBlank() || rule.smsTargetNumber.contains("{caller}")) "전화 건 사람(회신)" else rule.smsTargetNumber
+                    ActionType.TELEGRAM -> "✈️ 텔레그램 봇 실시간 푸시"
                     ActionType.BOTH -> "${rule.smsTargetNumber} & ${rule.webhookUrl}"
+                    ActionType.ALL -> "문자 & 웹훅 & 텔레그램"
                 }
                 Text(
                     text = detailText,

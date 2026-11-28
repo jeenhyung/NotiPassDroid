@@ -46,12 +46,12 @@ object WebhookDispatcher {
             return@withContext WebhookResult(false, errorMessage = "Webhook URL is empty")
         }
 
-        // Atomic deduplication check: suppress identical webhook within 6 seconds
+        // Atomic deduplication check: suppress identical webhook within 5 minutes (300,000ms)
         val dedupeKey = "$method|$cleanUrl|${bodyContent.trim()}"
         val isDuplicate = synchronized(recentWebhookCache) {
             val now = System.currentTimeMillis()
             val lastSent = recentWebhookCache[dedupeKey] ?: 0L
-            if (now - lastSent < 6000L) {
+            if (now - lastSent < 300_000L) {
                 true
             } else {
                 recentWebhookCache[dedupeKey] = now
@@ -59,11 +59,11 @@ object WebhookDispatcher {
             }
         }
         if (isDuplicate) {
-            Log.w(TAG, "Suppressed duplicate Webhook within 6s to $cleanUrl")
+            Log.w(TAG, "Suppressed duplicate Webhook within 5m to $cleanUrl")
             return@withContext WebhookResult(
                 isSuccess = true,
                 statusCode = 200,
-                responseBody = "Suppressed duplicate webhook transmission within 6s",
+                responseBody = "Suppressed duplicate webhook transmission within 5m",
                 isDuplicateSuppressed = true
             )
         }
