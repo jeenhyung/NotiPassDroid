@@ -60,8 +60,9 @@ object AppSummaryEngine {
 
         val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
         val rawText = notifications.joinToString("\n") { n ->
+            val roomStr = if (n.subText.isNotBlank()) "<방: ${n.subText}> " else ""
             val titleStr = if (n.title.isNotBlank()) "[${n.title}] " else ""
-            "- (${timeFormat.format(Date(n.postTime))}) $titleStr${n.content}"
+            "- (${timeFormat.format(Date(n.postTime))}) $roomStr$titleStr${n.content}"
         }
 
         val result = GeminiSummarizer.summarizeAppNotifications(

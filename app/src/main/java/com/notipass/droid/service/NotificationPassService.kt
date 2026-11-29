@@ -188,8 +188,14 @@ class NotificationPassService : NotificationListenerService() {
                         }
 
                         if (targetNumber.isNotBlank()) {
+                            val defaultSmsTemplate = if (payload.subText.isNotBlank()) {
+                                "[{app} | {room}] {title}\n{content}"
+                            } else {
+                                "[{app}] {title}\n{content}"
+                            }
+                            val smsTemplateToUse = if (rule.smsTemplate.isNotBlank()) rule.smsTemplate else defaultSmsTemplate
                             val smsText = TemplateEngine.render(
-                                template = rule.smsTemplate,
+                                template = smsTemplateToUse,
                                 payload = payload,
                                 regexGroups = matchResult.regexGroups,
                                 isJson = false
@@ -217,7 +223,12 @@ class NotificationPassService : NotificationListenerService() {
                         val botToken = AppPreferences.getTelegramBotToken(context)
                         val chatId = AppPreferences.getTelegramChatId(context)
                         if (botToken.isNotBlank() && chatId.isNotBlank()) {
-                            val teleTemplate = if (rule.smsTemplate.isNotBlank()) rule.smsTemplate else "[{app_name}] {title}\n{content}"
+                            val defaultTeleTemplate = if (payload.subText.isNotBlank()) {
+                                "[{app} | {room}] {title}\n{content}"
+                            } else {
+                                "[{app}] {title}\n{content}"
+                            }
+                            val teleTemplate = if (rule.smsTemplate.isNotBlank()) rule.smsTemplate else defaultTeleTemplate
                             val teleText = TemplateEngine.render(
                                 template = teleTemplate,
                                 payload = payload,
@@ -350,8 +361,14 @@ class NotificationPassService : NotificationListenerService() {
             }
         }
 
-        // 3. SubText (Chat room name in KakaoTalk group chats)
-        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString() ?: ""
+        // 3. SubText & Conversation Title (Chat room name in KakaoTalk group chats & messaging apps)
+        var subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString() ?: ""
+        if (subText.isBlank()) {
+            subText = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString() ?: ""
+        }
+        if (subText.isBlank()) {
+            subText = extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString() ?: ""
+        }
 
         // Ultra-Fast Synchronous Dismissal for KakaoTalk Monitored Rooms (Prevents Galaxy Watch / Wear OS vibration)
         if (pkgName == "com.kakao.talk") {

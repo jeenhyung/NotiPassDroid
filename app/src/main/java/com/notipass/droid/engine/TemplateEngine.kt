@@ -16,19 +16,29 @@ object TemplateEngine {
         isJson: Boolean = false
     ): String {
         val dateStr = dateFormat.format(Date(payload.postTime))
+        val roomName = payload.subText.trim()
         val extra = mapOf(
             "title" to payload.title,
             "sender" to payload.title,
+            "sender_name" to payload.title,
+            "senderName" to payload.title,
             "sender_display" to (if (payload.senderDisplay.isNotBlank()) payload.senderDisplay else payload.title),
             "content" to payload.content,
             "text" to payload.content,
             "message" to payload.content,
-            "room" to payload.subText,
-            "subText" to payload.subText,
+            "room" to roomName,
+            "room_name" to roomName,
+            "roomName" to roomName,
+            "chat_room" to roomName,
+            "chatRoom" to roomName,
+            "subText" to roomName,
+            "sub_text" to roomName,
             "app" to payload.appName,
             "appName" to payload.appName,
+            "app_name" to payload.appName,
             "package" to payload.packageName,
             "packageName" to payload.packageName,
+            "package_name" to payload.packageName,
             "time" to payload.postTime.toString(),
             "date" to dateStr
         )
